@@ -136,3 +136,9 @@ COMPUTE_TYPE=float16
 7. User downloads the file from the browser
 
 Progress updates stream live to the UI (0–100%) as segments complete.
+
+## Credits
+This project is based on the original work by DrArifAlvi:
+https://github.com/DrArifAlvi/youtube-urdu-transcriber
+
+Modified and extended with additional features.
