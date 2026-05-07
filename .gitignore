@@ -22,6 +22,12 @@ Thumbs.db
 # Logs
 *.log
 
+# Tooling caches
+.pytest_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
 # HuggingFace cache (optional)
 .cache/
 

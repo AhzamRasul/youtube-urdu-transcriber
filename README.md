@@ -49,7 +49,8 @@ pip install -r requirements.txt
 cp .env.example .env
 ```
 
-Edit `.env` and set `OUTPUT_DIR` to an absolute path on your machine.
+For local development, the defaults work if Redis is running on `localhost` and
+you want generated files saved in `./output`.
 
 **YouTube cookies (required):**
 YouTube blocks unauthenticated downloads. Export your cookies:
@@ -81,6 +82,10 @@ cp .env.example .env   # edit as needed
 docker-compose up --build
 ```
 
+Docker Compose overrides `REDIS_URL` and `OUTPUT_DIR` to container-safe values.
+If you use YouTube cookies, save them as `cookies.txt` in the project root; the
+Compose file mounts that file read-only at `/app/cookies.txt`.
+
 ---
 
 ## Configuration
@@ -95,6 +100,7 @@ All settings in `.env`:
 | `DEVICE` | `cpu` | `cpu` or `cuda` |
 | `COMPUTE_TYPE` | `int8` | `int8` (CPU) or `float16` (GPU) |
 | `CPU_THREADS` | `8` | Threads for CPU inference |
+| `CORS_ORIGINS` | `http://localhost:8000,http://127.0.0.1:8000` | Comma-separated allowed browser origins |
 | `COOKIES_FILE` | _(empty)_ | Path to YouTube cookies.txt |
 
 ---
@@ -106,6 +112,19 @@ The original command-line tool still works:
 ```bash
 python youtube_urdu_transcriber.py
 ```
+
+---
+
+## Development
+
+```bash
+pip install -r requirements.txt
+pytest
+ruff check .
+```
+
+The unit tests cover URL validation, paragraph grouping, English phrase
+formatting, duplicate-line cleanup, and filename sanitization.
 
 ---
 
@@ -127,7 +146,7 @@ COMPUTE_TYPE=float16
 
 ## How it works
 
-1. User pastes a YouTube URL → FastAPI creates a Celery job
+1. User pastes a direct YouTube video URL -> FastAPI validates it and creates a Celery job
 2. Worker downloads audio with yt-dlp
 3. Whisper large-v3 transcribes segment by segment (Urdu-first)
 4. Segments grouped into paragraphs by pause detection
@@ -135,9 +154,12 @@ COMPUTE_TYPE=float16
 6. Output saved as `.docx` with Segoe UI font
 7. User downloads the file from the browser
 
-Progress updates stream live to the UI (0–100%) as segments complete.
+Progress updates are polled by the UI as segments complete.
+
+---
 
 ## Credits
+
 This project is based on the original work by DrArifAlvi:
 https://github.com/DrArifAlvi/youtube-urdu-transcriber
 

@@ -311,18 +311,19 @@
 
     let pollTimer = null;
 
-    function reset() {
-      statusBox.classList.remove("visible");
-      resultBox.classList.remove("visible");
-      errorBox.classList.remove("visible");
+	    function reset() {
+	      statusBox.classList.remove("visible");
+	      resultBox.classList.remove("visible");
+	      errorBox.classList.remove("visible");
       progressWrap.classList.remove("visible");
       progressFill.style.width = "0%";
       progressPct.textContent = "0%";
       Object.values(steps).forEach(s => s.className = "step");
-      submitBtn.disabled = false;
-      submitBtn.textContent = "Transcribe";
-      if (pollTimer) clearInterval(pollTimer);
-    }
+	      submitBtn.disabled = false;
+	      submitBtn.textContent = "Transcribe";
+	      if (pollTimer) clearInterval(pollTimer);
+	      pollTimer = null;
+	    }
 
     function setStepState(status, percent) {
       const map = {
@@ -380,10 +381,10 @@
         }
 
         setStepState(data.status, data.percent);
-      } catch {
-        // network blip — keep polling
-      }
-    }
+	      } catch {
+	        // Network blip - keep polling.
+	      }
+	    }
 
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
@@ -397,19 +398,26 @@
       statusBox.classList.add("visible");
       setStepState("pending");
 
-      try {
-        const res = await fetch("/api/transcribe", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url }),
-        });
-        const { job_id } = await res.json();
-        pollTimer = setInterval(() => poll(job_id), 3000);
-      } catch {
-        errorText.textContent = "Could not reach the server.";
-        errorBox.classList.add("visible");
-        statusBox.classList.remove("visible");
-        submitBtn.disabled = false;
+	      try {
+	        const res = await fetch("/api/transcribe", {
+	          method: "POST",
+	          headers: { "Content-Type": "application/json" },
+	          body: JSON.stringify({ url }),
+	        });
+	        const data = await res.json().catch(() => ({}));
+	        if (!res.ok) {
+	          throw new Error(data.detail || "Could not start transcription.");
+	        }
+	        if (!data.job_id) {
+	          throw new Error("Server did not return a job ID.");
+	        }
+	        await poll(data.job_id);
+	        pollTimer = setInterval(() => poll(data.job_id), 3000);
+	      } catch (err) {
+	        errorText.textContent = err.message || "Could not reach the server.";
+	        errorBox.classList.add("visible");
+	        statusBox.classList.remove("visible");
+	        submitBtn.disabled = false;
         submitBtn.textContent = "Transcribe";
       }
     });

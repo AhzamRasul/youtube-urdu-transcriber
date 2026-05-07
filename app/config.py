@@ -1,4 +1,5 @@
 import os
+
 from pydantic_settings import BaseSettings
 
 
@@ -12,6 +13,15 @@ class Settings(BaseSettings):
     pause_threshold: float = 2.5
     en_word_threshold: int = 4
     cookies_file: str = ""
+    cors_origins: str = "http://localhost:8000,http://127.0.0.1:8000"
+
+    @property
+    def cors_origin_list(self) -> list[str]:
+        return [
+            origin.strip()
+            for origin in self.cors_origins.split(",")
+            if origin.strip()
+        ]
 
     class Config:
         env_file = ".env"

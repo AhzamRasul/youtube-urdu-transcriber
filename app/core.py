@@ -1,13 +1,48 @@
 import os
 import re
-import time
 import shutil
-from datetime import timedelta
+from typing import Optional
+from urllib.parse import parse_qs, urlparse, urlunparse
 
-import yt_dlp
-from faster_whisper import WhisperModel
-from docx import Document
-from docx.shared import Pt
+ALLOWED_YOUTUBE_HOSTS = {
+    "youtube.com",
+    "www.youtube.com",
+    "m.youtube.com",
+    "music.youtube.com",
+    "youtu.be",
+}
+
+
+def validate_youtube_url(url: str) -> str:
+    """Return a normalized YouTube video URL or raise ValueError."""
+    value = (url or "").strip()
+    parsed = urlparse(value)
+    host = (parsed.hostname or "").lower().rstrip(".")
+
+    if parsed.scheme not in {"http", "https"}:
+        raise ValueError("URL must start with http:// or https://.")
+
+    if host not in ALLOWED_YOUTUBE_HOSTS:
+        raise ValueError("Only YouTube video URLs are supported.")
+
+    if host == "youtu.be":
+        if parsed.path.strip("/"):
+            return urlunparse(parsed._replace(fragment=""))
+        raise ValueError("YouTube short links must include a video ID.")
+
+    query = parse_qs(parsed.query)
+    has_watch_id = parsed.path == "/watch" and bool(query.get("v", [""])[0])
+    path_parts = parsed.path.strip("/").split("/", 1)
+    has_path_id = (
+        len(path_parts) == 2
+        and path_parts[0] in {"shorts", "live", "embed"}
+        and bool(path_parts[1])
+    )
+
+    if not (has_watch_id or has_path_id):
+        raise ValueError("Please paste a direct YouTube video, Shorts, live, or embed URL.")
+
+    return urlunparse(parsed._replace(fragment=""))
 
 
 def check_ffmpeg():
@@ -15,17 +50,31 @@ def check_ffmpeg():
         raise RuntimeError("FFmpeg not found. Install it and add to PATH.")
 
 
-def download_audio(url: str, output_dir: str, cookies_file: str = "") -> tuple[str, str]:
+def download_audio(
+    url: str,
+    output_dir: str,
+    cookies_file: str = "",
+    filename_suffix: Optional[str] = None,
+) -> tuple[str, str]:
+    import yt_dlp
+
     os.makedirs(output_dir, exist_ok=True)
+    safe_suffix = (
+        _safe_filename(filename_suffix or "", fallback="")
+        if filename_suffix
+        else ""
+    )
+    suffix_part = f"-{safe_suffix}" if safe_suffix else ""
 
     ydl_opts = {
         "format": "bestaudio[ext=m4a]/bestaudio[ext=webm]/bestaudio/best[ext=mp4]/best",
-        "outtmpl": os.path.join(output_dir, "%(title)s.%(ext)s"),
+        "outtmpl": os.path.join(output_dir, f"%(id)s-%(title).200s{suffix_part}.%(ext)s"),
         "postprocessors": [{
             "key": "FFmpegExtractAudio",
             "preferredcodec": "mp3",
             "preferredquality": "192",
         }],
+        "noplaylist": True,
         "quiet": True,
         "no_warnings": True,
     }
@@ -49,6 +98,8 @@ def transcribe_audio(
     compute_type: str = "int8",
     cpu_threads: int = 8,
 ) -> tuple:
+    from faster_whisper import WhisperModel
+
     model = WhisperModel(
         model_size,
         device=device,
@@ -118,11 +169,11 @@ def _apply_english_rule(text: str, en_word_threshold: int) -> str:
     parts = []
     for is_eng, words in chunks:
         if is_eng and len(words) >= en_word_threshold:
-            parts.append("\n" + " ".join(words))
+            parts.append("\n" + " ".join(words) + "\n")
         else:
             parts.append(" ".join(words))
 
-    return " ".join(parts)
+    return re.sub(r" *\n *", "\n", " ".join(parts)).strip()
 
 
 def _deduplicate_lines(lines: list[str]) -> list[str]:
@@ -136,15 +187,50 @@ def _deduplicate_lines(lines: list[str]) -> list[str]:
     return cleaned
 
 
+def _safe_filename(
+    value: str,
+    fallback: str = "transcript",
+    max_length: int = 120,
+) -> str:
+    cleaned = re.sub(r'[\\/*?:"<>|]', "", value or "")
+    cleaned = re.sub(r"\s+", " ", cleaned).strip().strip(".")
+    if not cleaned:
+        return fallback
+    return cleaned[:max_length].rstrip(" .") or fallback
+
+
+def _unique_path(directory: str, stem: str, extension: str) -> str:
+    candidate = os.path.join(directory, f"{stem}{extension}")
+    if not os.path.exists(candidate):
+        return candidate
+
+    counter = 2
+    while True:
+        candidate = os.path.join(directory, f"{stem}-{counter}{extension}")
+        if not os.path.exists(candidate):
+            return candidate
+        counter += 1
+
+
 def save_docx(
     paragraphs: list[str],
     title: str,
     output_dir: str,
     en_word_threshold: int = 4,
+    filename_suffix: Optional[str] = None,
 ) -> str:
+    from docx import Document
+    from docx.shared import Pt
+
     os.makedirs(output_dir, exist_ok=True)
-    safe_title = re.sub(r'[\\/*?:"<>|]', "", title)
-    output_path = os.path.join(output_dir, f"{safe_title}.docx")
+    safe_title = _safe_filename(title)
+    safe_suffix = (
+        _safe_filename(filename_suffix or "", fallback="")
+        if filename_suffix
+        else ""
+    )
+    output_stem = f"{safe_title}-{safe_suffix}" if safe_suffix else safe_title
+    output_path = _unique_path(output_dir, output_stem, ".docx")
 
     doc = Document()
     doc.add_heading(safe_title, 0)

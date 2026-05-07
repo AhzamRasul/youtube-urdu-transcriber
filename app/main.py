@@ -1,16 +1,20 @@
 import os
+
 from fastapi import FastAPI, HTTPException
-from fastapi.staticfiles import StaticFiles
-from fastapi.responses import FileResponse
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
-from app.tasks import run_transcription, celery
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel, Field
+
+from app import core
+from app.config import settings
+from app.tasks import celery, run_transcription
 
 app = FastAPI(title="Urdu YouTube Transcriber")
 
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],
+    allow_origins=settings.cors_origin_list,
     allow_methods=["*"],
     allow_headers=["*"],
 )
@@ -19,7 +23,7 @@ app.mount("/static", StaticFiles(directory="frontend"), name="static")
 
 
 class TranscribeRequest(BaseModel):
-    url: str
+    url: str = Field(..., min_length=8, max_length=2048)
 
 
 @app.get("/")
@@ -29,7 +33,12 @@ def index():
 
 @app.post("/api/transcribe")
 def start_transcription(req: TranscribeRequest):
-    task = run_transcription.delay(req.url)
+    try:
+        url = core.validate_youtube_url(req.url)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc)) from exc
+
+    task = run_transcription.delay(url)
     return {"job_id": task.id}
 
 
@@ -52,7 +61,11 @@ def get_status(job_id: str):
                 meta = result.info if isinstance(result.info, dict) else {}
             except Exception:
                 meta = {}
-            return {"status": state.lower(), "step": meta.get("step", ""), "percent": meta.get("percent", 0)}
+            return {
+                "status": state.lower(),
+                "step": meta.get("step", ""),
+                "percent": meta.get("percent", 0),
+            }
         else:
             return {"status": "pending"}
     except Exception:
