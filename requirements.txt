@@ -1,0 +1,12 @@
+faster-whisper==1.2.1
+yt-dlp
+python-docx
+tqdm
+regex
+
+fastapi>=0.111.0
+uvicorn[standard]>=0.29.0
+celery[redis]>=5.3.0
+pydantic-settings>=2.0.0
+python-multipart>=0.0.9
+redis>=5.0.0
